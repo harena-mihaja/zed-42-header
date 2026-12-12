@@ -7,5 +7,6 @@
 //! [`header42-lsp`]: https://github.com/harena-mihaja/zed-42-header
 
 mod style;
+pub mod template;
 
 pub use style::{Delimiters, HeaderStyle};
