@@ -1,6 +1,26 @@
+[package]
+name = "header42-zed"
+description = "Zed extension providing the 42 school file header."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+zed_extension_api = "0.7.0"
+
+[lints]
+workspace = true
+
 [workspace]
 resolver = "3"
-members = ["crates/header42", "crates/header42-lsp"]
+members = [".", "crates/header42", "crates/header42-lsp"]
 
 [workspace.package]
 version = "0.1.0"

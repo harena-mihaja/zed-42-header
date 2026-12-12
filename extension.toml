@@ -1,0 +1,81 @@
+id = "42-header"
+name = "42 Header"
+description = "Insert and automatically update the 42 school file header (C, Python with flake8 support, Makefile and 30+ languages)."
+version = "0.1.0"
+schema_version = 1
+authors = ["harena-mihaja"]
+repository = "https://github.com/harena-mihaja/zed-42-header"
+
+[language_servers.header42]
+name = "42 Header"
+code_action_kinds = ["source.header42.insert", "source.header42.update"]
+languages = [
+    "C",
+    "C++",
+    "CoffeeScript",
+    "CSS",
+    "Dockerfile",
+    "FSharp",
+    "Go",
+    "Groovy",
+    "Haskell",
+    "ini",
+    "Java",
+    "JavaScript",
+    "LaTeX",
+    "LESS",
+    "Lua",
+    "Make",
+    "OCaml",
+    "OCaml Interface",
+    "Perl",
+    "PHP",
+    "PowerShell",
+    "Python",
+    "R",
+    "Ruby",
+    "Rust",
+    "SCSS",
+    "Shell Script",
+    "SQL",
+    "Swift",
+    "TSX",
+    "TypeScript",
+    "YAML",
+]
+
+# Zed language names -> language identifiers understood by header42-lsp
+# (the VS Code identifiers used by the original extension).
+[language_servers.header42.language_ids]
+"C" = "c"
+"C++" = "cpp"
+"CoffeeScript" = "coffeescript"
+"CSS" = "css"
+"Dockerfile" = "dockerfile"
+"FSharp" = "fsharp"
+"Go" = "go"
+"Groovy" = "groovy"
+"Haskell" = "haskell"
+"ini" = "ini"
+"Java" = "java"
+"JavaScript" = "javascript"
+"LaTeX" = "latex"
+"LESS" = "less"
+"Lua" = "lua"
+"Make" = "makefile"
+"OCaml" = "ocaml"
+"OCaml Interface" = "ocaml"
+"Perl" = "perl"
+"PHP" = "php"
+"PowerShell" = "powershell"
+"Python" = "python"
+"R" = "r"
+"Ruby" = "ruby"
+"Rust" = "rust"
+"SCSS" = "scss"
+"Shell Script" = "shellscript"
+"SQL" = "sql"
+"Swift" = "swift"
+"TSX" = "typescriptreact"
+"TypeScript" = "typescript"
+"YAML" = "yaml"
