@@ -110,6 +110,14 @@ impl<'a> Document<'a> {
         self.header.as_ref()
     }
 
+    /// Byte range of the preamble: the shebang, the header and the blank
+    /// lines around them. Empty if the document has neither shebang nor
+    /// header.
+    #[must_use]
+    pub fn preamble(&self) -> Range<usize> {
+        0..self.preamble_end
+    }
+
     /// Inserts a header, or refreshes the existing one.
     ///
     /// Returns `None` if the document would not change.
@@ -410,6 +418,16 @@ mod tests {
         let refreshed = update(&text, C, "bob", 12);
         assert!(refreshed.contains("by bob"));
         assert!(refreshed.ends_with(" */\r\n\r\nint x;\r\n"));
+    }
+
+    #[test]
+    fn preamble_spans_shebang_header_and_blank_lines() {
+        assert_eq!(Document::new("int x;\n").preamble(), 0..0);
+        assert_eq!(Document::new("#!/bin/sh\n\necho\n").preamble(), 0..11);
+
+        let text = upsert("#!/bin/sh\necho\n", SHELL, "alice", 10);
+        let preamble = Document::new(&text).preamble();
+        assert_eq!(&text[preamble.end..], "echo\n");
     }
 
     #[test]

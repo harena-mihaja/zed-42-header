@@ -17,7 +17,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::{
-    actions::{self, Environment},
+    actions::{self, ActionRequest, Environment},
     config::Settings,
     documents::Documents,
 };
@@ -124,7 +124,13 @@ impl<'a> Server<'a> {
             author: &author,
             now: chrono::Local::now().naive_local(),
         };
-        actions::code_actions(uri, document, params.context.only.as_deref(), environment)
+        let request = ActionRequest {
+            uri,
+            document,
+            range: params.range,
+            only: params.context.only.as_deref(),
+        };
+        actions::code_actions(&request, environment)
             .into_iter()
             .map(CodeActionOrCommand::CodeAction)
             .collect()
