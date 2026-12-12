@@ -226,6 +226,18 @@ mod tests {
     }
 
     #[test]
+    fn extension_manifest_version_matches_the_crate() {
+        // The server is downloaded from the release tagged with this
+        // version, so both manifests must be bumped together.
+        let manifest = include_str!("../extension.toml");
+        let declared = manifest
+            .lines()
+            .find_map(|line| line.strip_prefix("version = "))
+            .map(|value| value.trim_matches('"'));
+        assert_eq!(declared, Some(VERSION));
+    }
+
+    #[test]
     fn x86_is_unsupported() {
         assert!(ReleaseAsset::for_platform(Os::Linux, Architecture::X86).is_err());
     }
