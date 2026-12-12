@@ -54,53 +54,50 @@ pub struct Environment<'a> {
     pub now: NaiveDateTime,
 }
 
-/// Computes the actions available for `request`.
+/// Computes the action available for `request`, if any.
 ///
-/// An action is returned if its kind equals, or is a sub-kind of, one of the
+/// The action is returned if its kind equals, or is a sub-kind of, one of the
 /// requested kinds; without a filter, only if the selection starts in the
 /// header zone (see the [module documentation](self)).
 #[must_use]
-pub fn code_actions(request: &ActionRequest, environment: Environment) -> Vec<CodeAction> {
+pub fn code_action(request: &ActionRequest, environment: Environment) -> Option<CodeAction> {
     let ActionRequest {
         uri,
         document,
         range,
         only,
     } = *request;
-    let path = text::file_path(uri).unwrap_or_default();
-    let Some(style) = HeaderStyle::resolve(&document.language_id, &path) else {
-        return Vec::new();
-    };
-
+    let path = text::file_path(uri)?;
+    let style = HeaderStyle::resolve(&document.language_id, &path)?;
     let parsed = Document::new(&document.text);
-    if only.is_none() && range.start.line > header_zone_last_line(&document.text, &parsed) {
-        return Vec::new();
+
+    let (kind, title) = if parsed.header().is_some() {
+        (UPDATE, "Update 42 header")
+    } else {
+        (INSERT, "Insert 42 header")
+    };
+    let wanted = match only {
+        Some(only) => is_requested(&kind, only),
+        None => range.start.line <= header_zone_last_line(&document.text, &parsed),
+    };
+    if !wanted {
+        return None;
     }
 
-    let filename = text::file_name(uri).unwrap_or_default();
+    let filename = path.file_name()?.to_string_lossy();
     let context = Context {
         style,
         filename: &filename,
         author: environment.author,
         now: environment.now,
     };
-    let (kind, title, edit) = if parsed.header().is_some() {
-        (UPDATE, "Update 42 header", parsed.upsert_header(&context))
-    } else {
-        (INSERT, "Insert 42 header", parsed.upsert_header(&context))
-    };
-
-    if !is_requested(&kind, only) {
-        return Vec::new();
-    }
-    edit.map(|edit| CodeAction {
+    let edit = parsed.upsert_header(&context)?;
+    Some(CodeAction {
         title: title.to_owned(),
         kind: Some(kind),
         edit: Some(workspace_edit(uri, &document.text, edit)),
         ..CodeAction::default()
     })
-    .into_iter()
-    .collect()
 }
 
 /// Last line of the shebang and header block, or `0` if there is none.
@@ -115,17 +112,12 @@ fn header_zone_last_line(text: &str, document: &Document) -> u32 {
 
 /// Whether `kind` passes the request's `only` filter, using LSP's
 /// hierarchical matching (`source` selects `source.header42.update`).
-fn is_requested(kind: &CodeActionKind, only: Option<&[CodeActionKind]>) -> bool {
-    let Some(only) = only else {
-        return true;
-    };
+fn is_requested(kind: &CodeActionKind, only: &[CodeActionKind]) -> bool {
     let kind = kind.as_str();
     only.iter().any(|requested| {
         let requested = requested.as_str();
-        kind == requested
-            || kind
-                .strip_prefix(requested)
-                .is_some_and(|rest| rest.starts_with('.'))
+        kind.strip_prefix(requested)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
     })
 }
 
@@ -143,6 +135,7 @@ mod tests {
     use std::str::FromStr;
 
     use chrono::NaiveDate;
+    use lsp_types::Position;
 
     use super::*;
 
@@ -157,30 +150,13 @@ mod tests {
         }
     }
 
-    fn environment(author: &Author, hour: u32) -> Environment<'_> {
+    fn at(author: &Author, hour: u32) -> Environment<'_> {
         Environment {
             author,
             now: NaiveDate::from_ymd_opt(2026, 1, 27)
                 .and_then(|date| date.and_hms_opt(hour, 0, 0))
                 .unwrap(),
         }
-    }
-
-    fn actions(
-        uri: &Uri,
-        document: &TextDocument,
-        line: u32,
-        only: Option<&[CodeActionKind]>,
-        environment: Environment,
-    ) -> Vec<CodeAction> {
-        let cursor = lsp_types::Position::new(line, 0);
-        let request = ActionRequest {
-            uri,
-            document,
-            range: Range::new(cursor, cursor),
-            only,
-        };
-        code_actions(&request, environment)
     }
 
     fn c_document(text: &str) -> TextDocument {
@@ -190,30 +166,47 @@ mod tests {
         }
     }
 
-    fn apply(text: &str, action: &CodeAction) -> String {
-        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri()];
+    /// Requests the action with the cursor at the start of `line`.
+    fn action(
+        uri: &Uri,
+        document: &TextDocument,
+        line: u32,
+        only: Option<&[CodeActionKind]>,
+        environment: Environment,
+    ) -> Option<CodeAction> {
+        let cursor = Position::new(line, 0);
+        let request = ActionRequest {
+            uri,
+            document,
+            range: Range::new(cursor, cursor),
+            only,
+        };
+        code_action(&request, environment)
+    }
+
+    fn edit(action: &CodeAction, uri: &Uri) -> lsp_types::TextEdit {
+        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[uri];
         assert_eq!(edits.len(), 1);
-        let edit = &edits[0];
-        assert_eq!(edit.range.start, lsp_types::Position::new(0, 0));
-        let end_line = edit.range.end.line as usize;
-        let rest: String = text.split_inclusive('\n').skip(end_line).collect();
+        edits[0].clone()
+    }
+
+    fn apply(text: &str, action: &CodeAction) -> String {
+        let edit = edit(action, &uri());
+        assert_eq!(edit.range.start, Position::new(0, 0));
+        let rest: String = text
+            .split_inclusive('\n')
+            .skip(edit.range.end.line as usize)
+            .collect();
         format!("{}{rest}", edit.new_text)
     }
 
     #[test]
     fn offers_insert_for_files_without_header() {
         let author = author();
-        let actions = actions(
-            &uri(),
-            &c_document("int x;\n"),
-            0,
-            None,
-            environment(&author, 10),
-        );
-        assert_eq!(actions.len(), 1);
-        assert_eq!(actions[0].kind, Some(INSERT));
-        assert_eq!(actions[0].title, "Insert 42 header");
-        let text = apply("int x;\n", &actions[0]);
+        let action = action(&uri(), &c_document("int x;\n"), 0, None, at(&author, 10)).unwrap();
+        assert_eq!(action.kind, Some(INSERT));
+        assert_eq!(action.title, "Insert 42 header");
+        let text = apply("int x;\n", &action);
         assert!(text.contains("main.c"));
         assert!(text.ends_with(" */\n\nint x;\n"));
     }
@@ -222,86 +215,67 @@ mod tests {
     fn offers_update_for_outdated_headers_only() {
         let author = author();
         let original = "int x;\n";
-        let insert = &actions(
-            &uri(),
-            &c_document(original),
-            0,
-            None,
-            environment(&author, 10),
-        )[0];
-        let with_header = apply(original, insert);
+        let insert = action(&uri(), &c_document(original), 0, None, at(&author, 10)).unwrap();
+        let document = c_document(&apply(original, &insert));
 
-        let document = c_document(&with_header);
-        let same_time = actions(&uri(), &document, 0, None, environment(&author, 10));
-        assert_eq!(same_time, [], "already up to date");
+        let same_time = action(&uri(), &document, 0, None, at(&author, 10));
+        assert_eq!(same_time, None, "already up to date");
 
-        let later = actions(&uri(), &document, 0, None, environment(&author, 11));
-        assert_eq!(later[0].kind, Some(UPDATE));
-        assert!(apply(&with_header, &later[0]).contains("Updated: 2026/01/27 11:00:00"));
+        let later = action(&uri(), &document, 0, None, at(&author, 11)).unwrap();
+        assert_eq!(later.kind, Some(UPDATE));
+        assert!(apply(&document.text, &later).contains("Updated: 2026/01/27 11:00:00"));
     }
 
     #[test]
     fn interactive_requests_are_limited_to_the_header_zone() {
         let author = author();
         let document = c_document("int x;\nint y;\n");
-        assert_eq!(
-            actions(&uri(), &document, 1, None, environment(&author, 10)),
-            []
-        );
-        let insert = &actions(&uri(), &document, 0, None, environment(&author, 10))[0];
+        assert_eq!(action(&uri(), &document, 1, None, at(&author, 10)), None);
+        let insert = action(&uri(), &document, 0, None, at(&author, 10)).unwrap();
 
-        let with_header = c_document(&apply(&document.text, insert));
-        let later = environment(&author, 11);
+        let with_header = c_document(&apply(&document.text, &insert));
+        let later = at(&author, 11);
         // Lines 0 to 11 are the header and its blank line; 12 is `int x;`.
-        assert_eq!(actions(&uri(), &with_header, 11, None, later).len(), 1);
-        assert_eq!(actions(&uri(), &with_header, 12, None, later), []);
+        assert!(action(&uri(), &with_header, 11, None, later).is_some());
+        assert_eq!(action(&uri(), &with_header, 12, None, later), None);
 
-        let only = [UPDATE];
-        let on_save = actions(&uri(), &with_header, 12, Some(&only), later);
-        assert_eq!(on_save.len(), 1, "save-time requests are not restricted");
+        let on_save = action(&uri(), &with_header, 12, Some(&[UPDATE]), later);
+        assert!(on_save.is_some(), "save-time requests are not restricted");
     }
 
     #[test]
     fn update_filter_never_inserts_headers() {
         let author = author();
-        let only = [UPDATE];
-        let actions = actions(
-            &uri(),
-            &c_document("int x;\n"),
-            0,
-            Some(&only),
-            environment(&author, 10),
-        );
-        assert_eq!(actions, []);
+        let document = c_document("int x;\n");
+        let action = action(&uri(), &document, 0, Some(&[UPDATE]), at(&author, 10));
+        assert_eq!(action, None);
     }
 
     #[test]
     fn kind_filter_is_hierarchical() {
-        assert!(is_requested(&UPDATE, Some(&[CodeActionKind::SOURCE])));
+        assert!(is_requested(&UPDATE, &[UPDATE]));
+        assert!(is_requested(&UPDATE, &[CodeActionKind::SOURCE]));
         assert!(is_requested(
             &UPDATE,
-            Some(&[CodeActionKind::new("source.header42")])
+            &[CodeActionKind::new("source.header42")]
         ));
         assert!(!is_requested(
             &UPDATE,
-            Some(&[CodeActionKind::new("source.header")])
+            &[CodeActionKind::new("source.header")]
         ));
-        assert!(!is_requested(&UPDATE, Some(&[CodeActionKind::QUICKFIX])));
-        assert!(!is_requested(&UPDATE, Some(&[])));
+        assert!(!is_requested(&UPDATE, &[CodeActionKind::QUICKFIX]));
+        assert!(!is_requested(&UPDATE, &[]));
     }
 
     #[test]
-    fn unsupported_languages_get_no_actions() {
+    fn unsupported_languages_get_no_action() {
         let author = author();
         let document = TextDocument {
             language_id: "brainfuck".into(),
             text: String::new(),
         };
         let uri = Uri::from_str("file:///project/hello.bf").unwrap();
-        assert_eq!(
-            actions(&uri, &document, 0, None, environment(&author, 10)),
-            []
-        );
+        assert_eq!(action(&uri, &document, 0, None, at(&author, 10)), None);
     }
 
     #[test]
@@ -312,9 +286,7 @@ mod tests {
             text: String::new(),
         };
         let uri = Uri::from_str("file:///project/Makefile").unwrap();
-        let actions = actions(&uri, &document, 0, None, environment(&author, 10));
-        let new_text =
-            &actions[0].edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri][0].new_text;
-        assert!(new_text.starts_with("# ****"));
+        let action = action(&uri, &document, 0, None, at(&author, 10)).unwrap();
+        assert!(edit(&action, &uri).new_text.starts_with("# ****"));
     }
 }

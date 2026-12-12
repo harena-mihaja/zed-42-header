@@ -45,12 +45,6 @@ pub fn file_path(uri: &Uri) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-/// Base name of the file behind `uri`.
-#[must_use]
-pub fn file_name(uri: &Uri) -> Option<String> {
-    file_path(uri)?.file_name()?.to_str().map(str::to_owned)
-}
-
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;
@@ -82,7 +76,6 @@ mod tests {
             file_path(&uri),
             Some(PathBuf::from("/home/me/my project/main.c"))
         );
-        assert_eq!(file_name(&uri).as_deref(), Some("main.c"));
     }
 
     #[test]

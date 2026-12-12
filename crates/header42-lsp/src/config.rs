@@ -10,9 +10,6 @@ pub const DEFAULT_LOGIN: &str = "marvin";
 /// Domain of the e-mail address derived from the login when none is set.
 pub const DEFAULT_EMAIL_DOMAIN: &str = "student.42.fr";
 
-/// Key under which the settings may be nested, e.g. `{ "header42": { … } }`.
-const SECTION: &str = "header42";
-
 /// Settings received from the editor, through `initializationOptions` or
 /// `workspace/didChangeConfiguration`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -25,20 +22,16 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Parses settings given either directly or nested under `header42`.
-    /// `null` yields the defaults.
+    /// Parses settings; `null` yields the defaults.
     ///
     /// # Errors
     ///
     /// Fails if the value is neither `null` nor a settings object.
     pub fn from_value(value: Value) -> serde_json::Result<Self> {
-        match value {
-            Value::Null => Ok(Self::default()),
-            Value::Object(mut map) if map.contains_key(SECTION) => {
-                Self::from_value(map.remove(SECTION).unwrap_or_default())
-            }
-            other => serde_json::from_value(other),
+        if value.is_null() {
+            return Ok(Self::default());
         }
+        serde_json::from_value(value)
     }
 
     /// Resolves the author, falling back on the environment, then on defaults.
@@ -74,15 +67,15 @@ mod tests {
     }
 
     #[test]
-    fn parses_flat_and_nested_settings() {
-        let expected = Settings {
-            username: Some("jdoe".into()),
-            email: Some("jdoe@42.fr".into()),
-        };
-        let flat = json!({ "username": "jdoe", "email": "jdoe@42.fr" });
-        let nested = json!({ "header42": flat.clone() });
-        assert_eq!(Settings::from_value(flat).unwrap(), expected);
-        assert_eq!(Settings::from_value(nested).unwrap(), expected);
+    fn parses_settings() {
+        let settings = json!({ "username": "jdoe", "email": "jdoe@42.fr" });
+        assert_eq!(
+            Settings::from_value(settings).unwrap(),
+            Settings {
+                username: Some("jdoe".into()),
+                email: Some("jdoe@42.fr".into()),
+            }
+        );
     }
 
     #[test]

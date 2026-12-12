@@ -13,7 +13,6 @@ use lsp_types::{
     },
     request::{CodeActionRequest, Request as _},
 };
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::{
@@ -95,14 +94,16 @@ impl<'a> Server<'a> {
 
     fn handle_request(&self, request: Request) -> Response {
         match request.method.as_str() {
-            CodeActionRequest::METHOD => match parse::<CodeActionParams>(request.params) {
-                Ok(params) => Response::new_ok(request.id, self.code_actions(&params)),
-                Err(error) => Response::new_err(
-                    request.id,
-                    ErrorCode::InvalidParams as i32,
-                    error.to_string(),
-                ),
-            },
+            CodeActionRequest::METHOD => {
+                match serde_json::from_value::<CodeActionParams>(request.params) {
+                    Ok(params) => Response::new_ok(request.id, self.code_actions(&params)),
+                    Err(error) => Response::new_err(
+                        request.id,
+                        ErrorCode::InvalidParams as i32,
+                        error.to_string(),
+                    ),
+                }
+            }
             method => Response::new_err(
                 request.id,
                 ErrorCode::MethodNotFound as i32,
@@ -130,9 +131,9 @@ impl<'a> Server<'a> {
             range: params.range,
             only: params.context.only.as_deref(),
         };
-        actions::code_actions(&request, environment)
-            .into_iter()
+        actions::code_action(&request, environment)
             .map(CodeActionOrCommand::CodeAction)
+            .into_iter()
             .collect()
     }
 
@@ -147,13 +148,13 @@ impl<'a> Server<'a> {
         let Notification { method, params } = notification;
         match method.as_str() {
             DidOpenTextDocument::METHOD => {
-                let params: DidOpenTextDocumentParams = parse(params)?;
+                let params: DidOpenTextDocumentParams = serde_json::from_value(params)?;
                 let document = params.text_document;
                 self.documents
                     .open(document.uri, document.language_id, document.text);
             }
             DidChangeTextDocument::METHOD => {
-                let params: DidChangeTextDocumentParams = parse(params)?;
+                let params: DidChangeTextDocumentParams = serde_json::from_value(params)?;
                 // Full sync: the last change carries the whole text.
                 if let Some(change) = params.content_changes.into_iter().last() {
                     let uri = params.text_document.uri;
@@ -163,11 +164,11 @@ impl<'a> Server<'a> {
                 }
             }
             DidCloseTextDocument::METHOD => {
-                let params: DidCloseTextDocumentParams = parse(params)?;
+                let params: DidCloseTextDocumentParams = serde_json::from_value(params)?;
                 self.documents.close(&params.text_document.uri);
             }
             DidChangeConfiguration::METHOD => {
-                let params: DidChangeConfigurationParams = parse(params)?;
+                let params: DidChangeConfigurationParams = serde_json::from_value(params)?;
                 self.apply_settings(params.settings);
             }
             _ => {}
@@ -181,10 +182,6 @@ impl<'a> Server<'a> {
             Err(error) => log(&format!("ignoring invalid settings: {error}")),
         }
     }
-}
-
-fn parse<T: DeserializeOwned>(params: Value) -> serde_json::Result<T> {
-    serde_json::from_value(params)
 }
 
 /// Logs to stderr, which editors surface in their language server logs.

@@ -150,7 +150,7 @@ fn inserts_header_with_configured_identity() {
 
 #[test]
 fn save_time_update_only_touches_existing_headers() {
-    let (mut client, _) = Client::start(json!({ "header42": { "username": "jdoe" } }));
+    let (mut client, _) = Client::start(json!({ "username": "jdoe" }));
     let update_only = Some(vec![CodeActionKind::new("source.header42.update")]);
 
     let bare = Uri::from_str("file:///project/bare.py").unwrap();
