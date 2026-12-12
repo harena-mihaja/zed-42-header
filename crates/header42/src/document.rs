@@ -106,10 +106,10 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// The header found at the top of the document, if any.
+    /// Whether the document starts with a header (after an optional shebang).
     #[must_use]
-    pub fn header(&self) -> Option<&ExistingHeader> {
-        self.header.as_ref()
+    pub fn has_header(&self) -> bool {
+        self.header.is_some()
     }
 
     /// Byte range of the preamble: the shebang, the header and the blank
@@ -241,7 +241,7 @@ mod tests {
 
     /// Refreshes an existing header, as done on save.
     fn update(text: &str, style: HeaderStyle, login: &str, hour: u32) -> String {
-        assert!(Document::new(text).header().is_some(), "{text}");
+        assert!(Document::new(text).has_header(), "{text}");
         upsert(text, style, login, hour)
     }
 
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn plain_code_has_no_header() {
-        assert!(Document::new("int x;\n").header().is_none());
+        assert!(!Document::new("int x;\n").has_header());
     }
 
     #[test]
@@ -395,7 +395,7 @@ mod tests {
     fn header_is_only_recognised_at_the_top() {
         let header = upsert("", C, "alice", 10);
         let text = format!("int x;\n{header}");
-        assert!(Document::new(&text).header().is_none());
+        assert!(!Document::new(&text).has_header());
     }
 
     #[test]

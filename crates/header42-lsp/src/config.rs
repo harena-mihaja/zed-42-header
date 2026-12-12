@@ -28,10 +28,7 @@ impl Settings {
     ///
     /// Fails if the value is neither `null` nor a settings object.
     pub fn from_value(value: Value) -> serde_json::Result<Self> {
-        if value.is_null() {
-            return Ok(Self::default());
-        }
-        serde_json::from_value(value)
+        serde_json::from_value::<Option<Self>>(value).map(Option::unwrap_or_default)
     }
 
     /// Resolves the author, falling back on the environment, then on defaults.

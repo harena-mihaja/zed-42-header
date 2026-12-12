@@ -1,12 +1,14 @@
 //! The LSP event loop: initialisation, request dispatch and notifications.
 
+use std::collections::HashMap;
+
 use anyhow::{Context as _, Result};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::{
     CodeActionOptions, CodeActionOrCommand, CodeActionParams, CodeActionProviderCapability,
     DidChangeConfigurationParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
     DidOpenTextDocumentParams, InitializeParams, InitializeResult, ServerCapabilities, ServerInfo,
-    TextDocumentSyncCapability, TextDocumentSyncKind,
+    TextDocumentSyncCapability, TextDocumentSyncKind, Uri,
     notification::{
         DidChangeConfiguration, DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument,
         Notification as _,
@@ -16,9 +18,8 @@ use lsp_types::{
 use serde_json::Value;
 
 use crate::{
-    actions::{self, ActionRequest, Environment},
+    actions::{self, ActionRequest, Environment, TextDocument},
     config::Settings,
-    documents::Documents,
 };
 
 /// Runs the server on `connection` until the client asks it to shut down.
@@ -62,7 +63,9 @@ fn capabilities() -> ServerCapabilities {
 
 struct Server<'a> {
     connection: &'a Connection,
-    documents: Documents,
+    /// Open documents, kept in full-text sync: headers only concern the top
+    /// of small source files, so incremental sync would buy nothing.
+    documents: HashMap<Uri, TextDocument>,
     settings: Settings,
 }
 
@@ -70,7 +73,7 @@ impl<'a> Server<'a> {
     fn new(connection: &'a Connection) -> Self {
         Self {
             connection,
-            documents: Documents::default(),
+            documents: HashMap::new(),
             settings: Settings::default(),
         }
     }
@@ -150,22 +153,28 @@ impl<'a> Server<'a> {
             DidOpenTextDocument::METHOD => {
                 let params: DidOpenTextDocumentParams = serde_json::from_value(params)?;
                 let document = params.text_document;
-                self.documents
-                    .open(document.uri, document.language_id, document.text);
+                self.documents.insert(
+                    document.uri,
+                    TextDocument {
+                        language_id: document.language_id,
+                        text: document.text,
+                    },
+                );
             }
             DidChangeTextDocument::METHOD => {
                 let params: DidChangeTextDocumentParams = serde_json::from_value(params)?;
                 // Full sync: the last change carries the whole text.
                 if let Some(change) = params.content_changes.into_iter().last() {
                     let uri = params.text_document.uri;
-                    if !self.documents.replace_text(&uri, change.text) {
-                        log(&format!("change for unknown document {uri:?}"));
+                    match self.documents.get_mut(&uri) {
+                        Some(document) => document.text = change.text,
+                        None => log(&format!("change for unknown document {uri:?}")),
                     }
                 }
             }
             DidCloseTextDocument::METHOD => {
                 let params: DidCloseTextDocumentParams = serde_json::from_value(params)?;
-                self.documents.close(&params.text_document.uri);
+                self.documents.remove(&params.text_document.uri);
             }
             DidChangeConfiguration::METHOD => {
                 let params: DidChangeConfigurationParams = serde_json::from_value(params)?;

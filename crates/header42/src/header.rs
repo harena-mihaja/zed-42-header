@@ -85,9 +85,6 @@ impl Header {
 /// Everything else (file name, author, update signature) is regenerated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExistingHeader {
-    /// The style the header was written in, which may differ from the style
-    /// of the document's language.
-    pub style: HeaderStyle,
     /// Login of the creator; `None` if the field is blank.
     pub created_by: Option<String>,
     /// Creation timestamp; `None` if the field is blank or malformed.
@@ -112,7 +109,6 @@ impl ExistingHeader {
             };
 
             Some(Self {
-                style,
                 created_by: read(Field::CreatedBy),
                 created_at: read(Field::CreatedAt)
                     .and_then(|value| NaiveDateTime::parse_from_str(&value, TIMESTAMP_FORMAT).ok()),
@@ -164,7 +160,6 @@ mod tests {
         assert_eq!(
             parse(&lines),
             Some(ExistingHeader {
-                style,
                 created_by: Some("creator".into()),
                 created_at: Some(at(10)),
                 shebang: ShebangToggle::On,
@@ -176,9 +171,7 @@ mod tests {
     fn python_shebang_toggle_round_trips() {
         for toggle in [ShebangToggle::On, ShebangToggle::Off] {
             let lines = header(toggle).render(HeaderStyle::Python);
-            let parsed = parse(&lines).unwrap();
-            assert_eq!(parsed.style, HeaderStyle::Python);
-            assert_eq!(parsed.shebang, toggle);
+            assert_eq!(parse(&lines).unwrap().shebang, toggle);
         }
     }
 

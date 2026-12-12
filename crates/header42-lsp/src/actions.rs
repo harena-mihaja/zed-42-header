@@ -18,7 +18,7 @@ use chrono::NaiveDateTime;
 use header42::{Author, Context, Document, HeaderStyle, TextEdit};
 use lsp_types::{CodeAction, CodeActionKind, Range, Uri, WorkspaceEdit};
 
-use crate::{documents::TextDocument, text};
+use crate::text;
 
 /// Inserts a header into a file that has none.
 pub const INSERT: CodeActionKind = CodeActionKind::new("source.header42.insert");
@@ -30,6 +30,15 @@ pub const UPDATE: CodeActionKind = CodeActionKind::new("source.header42.update")
 #[must_use]
 pub fn kinds() -> Vec<CodeActionKind> {
     vec![INSERT, UPDATE]
+}
+
+/// An open document, as last synchronised by the editor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextDocument {
+    /// LSP language identifier, e.g. `c` or `python`.
+    pub language_id: String,
+    /// Full text.
+    pub text: String,
 }
 
 /// A `textDocument/codeAction` request, resolved against an open document.
@@ -71,7 +80,7 @@ pub fn code_action(request: &ActionRequest, environment: Environment) -> Option<
     let style = HeaderStyle::resolve(&document.language_id, &path)?;
     let parsed = Document::new(&document.text);
 
-    let (kind, title) = if parsed.header().is_some() {
+    let (kind, title) = if parsed.has_header() {
         (UPDATE, "Update 42 header")
     } else {
         (INSERT, "Insert 42 header")

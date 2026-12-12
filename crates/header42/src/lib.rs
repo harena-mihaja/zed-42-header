@@ -11,6 +11,5 @@ mod header;
 mod style;
 pub mod template;
 
-pub use document::{Author, Context, Document, PYTHON_SHEBANG, TextEdit};
-pub use header::{ExistingHeader, Header, ShebangToggle, Signature, TIMESTAMP_FORMAT};
+pub use document::{Author, Context, Document, TextEdit};
 pub use style::{Delimiters, HeaderStyle};

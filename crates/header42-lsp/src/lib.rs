@@ -7,7 +7,6 @@
 
 pub mod actions;
 pub mod config;
-pub mod documents;
 mod server;
 pub mod text;
 
