@@ -116,16 +116,18 @@ To get the same shortcut, add this to your keymap (`zed: open keymap file`):
   {
     "context": "Editor",
     "bindings": {
-      // Linux / Windows: jump to the top of the file, then open code actions.
-      "ctrl-alt-h": ["workspace::SendKeystrokes", "ctrl-home ctrl-."]
-      // macOS: "cmd-alt-h": ["workspace::SendKeystrokes", "cmd-up cmd-."]
+      // Jump to the top of the file, then open code actions.
+      // macOS: use "cmd-alt-h".
+      "ctrl-alt-h": ["action::Sequence", ["editor::MoveToBeginning", "editor::ToggleCodeActions"]]
     }
   }
 ]
 ```
 
-Then press `enter` to pick **Insert 42 header**. On Linux this replaces Zed's
-default `ctrl-alt-h` binding (delete to previous subword start).
+Then press `enter` to pick **Insert 42 header**. Zed has no keymap action that
+applies a code action directly, so this last step cannot be skipped. On Linux
+this replaces Zed's default `ctrl-alt-h` binding (delete to previous subword
+start).
 
 ## Usage
 
