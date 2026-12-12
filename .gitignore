@@ -1,0 +1,14 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# Zed dev-extension build artifacts
+*.wasm
+/grammars/
+
+# Upstream VS Code package kept locally for reference only
+*.vsix
+
+# Local tooling state
+/.remember/
+.DS_Store
