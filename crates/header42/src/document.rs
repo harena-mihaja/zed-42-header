@@ -46,6 +46,9 @@ pub struct Context<'a> {
     pub author: &'a Author,
     /// Local date and time to stamp.
     pub now: NaiveDateTime,
+    /// Creation date to write when the document has no readable one yet,
+    /// e.g. when the file was created on disk.
+    pub created: NaiveDateTime,
 }
 
 /// Replace the bytes in `range` with `new_text`.
@@ -165,7 +168,7 @@ impl<'a> Document<'a> {
                     .unwrap_or_else(|| context.author.login.clone()),
                 at: existing
                     .and_then(|header| header.created_at)
-                    .unwrap_or(context.now),
+                    .unwrap_or(context.created),
             },
             updated: Signature {
                 login: context.author.login.clone(),
@@ -235,6 +238,7 @@ mod tests {
             filename: "main.c",
             author: &author,
             now: at(hour),
+            created: at(hour),
         };
         apply(text, Document::new(text).upsert_header(&context))
     }
@@ -280,6 +284,27 @@ mod tests {
     }
 
     #[test]
+    fn insert_stamps_the_given_creation_date_but_refresh_keeps_the_header_s() {
+        let author = author("alice");
+        let context = |created| Context {
+            style: C,
+            filename: "main.c",
+            author: &author,
+            now: at(12),
+            created,
+        };
+        let text = apply(
+            "int x;\n",
+            Document::new("int x;\n").upsert_header(&context(at(9))),
+        );
+        assert!(text.contains("Created: 2026/01/27 09:00:00 by alice"));
+        assert!(text.contains("Updated: 2026/01/27 12:00:00 by alice"));
+
+        let refreshed = apply(&text, Document::new(&text).upsert_header(&context(at(11))));
+        assert!(refreshed.contains("Created: 2026/01/27 09:00:00 by alice"));
+    }
+
+    #[test]
     fn plain_code_has_no_header() {
         assert!(!Document::new("int x;\n").has_header());
     }
@@ -293,6 +318,7 @@ mod tests {
             filename: "main.c",
             author: &author,
             now: at(10),
+            created: at(10),
         };
         assert_eq!(Document::new(&text).upsert_header(&context), None);
     }
@@ -407,6 +433,7 @@ mod tests {
             filename: "main.c",
             author: &author,
             now: at(12),
+            created: at(12),
         };
         let edit = Document::new(&original).upsert_header(&context).unwrap();
         assert_eq!(&original[edit.range.end..], "int x;\nint y;\n");

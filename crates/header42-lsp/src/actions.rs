@@ -61,6 +61,9 @@ pub struct Environment<'a> {
     pub author: &'a Author,
     /// Local date and time to stamp.
     pub now: NaiveDateTime,
+    /// When the file was created on disk, if known. Used as the header's
+    /// creation date when the file has none; ignored if later than `now`.
+    pub file_created: Option<NaiveDateTime>,
 }
 
 /// Computes the action available for `request`, if any.
@@ -99,6 +102,10 @@ pub fn code_action(request: &ActionRequest, environment: Environment) -> Option<
         filename: &filename,
         author: environment.author,
         now: environment.now,
+        created: environment
+            .file_created
+            .filter(|created| *created <= environment.now)
+            .unwrap_or(environment.now),
     };
     let edit = parsed.upsert_header(&context)?;
     Some(CodeAction {
@@ -159,12 +166,17 @@ mod tests {
         }
     }
 
+    fn time(hour: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 1, 27)
+            .and_then(|date| date.and_hms_opt(hour, 0, 0))
+            .unwrap()
+    }
+
     fn at(author: &Author, hour: u32) -> Environment<'_> {
         Environment {
             author,
-            now: NaiveDate::from_ymd_opt(2026, 1, 27)
-                .and_then(|date| date.and_hms_opt(hour, 0, 0))
-                .unwrap(),
+            now: time(hour),
+            file_created: None,
         }
     }
 
@@ -250,6 +262,23 @@ mod tests {
 
         let on_save = action(&uri(), &with_header, 12, Some(&[UPDATE]), later);
         assert!(on_save.is_some(), "save-time requests are not restricted");
+    }
+
+    #[test]
+    fn insert_uses_the_file_creation_date_unless_it_is_in_the_future() {
+        let author = author();
+        let document = c_document("int x;\n");
+        let created = |file_created| {
+            let environment = Environment {
+                file_created,
+                ..at(&author, 12)
+            };
+            let action = action(&uri(), &document, 0, None, environment).unwrap();
+            apply(&document.text, &action)
+        };
+        assert!(created(Some(time(9))).contains("Created: 2026/01/27 09:00:00"));
+        assert!(created(Some(time(13))).contains("Created: 2026/01/27 12:00:00"));
+        assert!(created(None).contains("Created: 2026/01/27 12:00:00"));
     }
 
     #[test]

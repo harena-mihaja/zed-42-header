@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A newly inserted header's `Created:` date is the file's creation date on
+  disk, falling back to the current date when it is unknown.
+
+### Fixed
+
+- The server is downloaded from the release's direct link instead of through
+  the GitHub API, whose rate limit made installation fail on shared networks.
+
 ## [0.1.0]
 
 ### Added

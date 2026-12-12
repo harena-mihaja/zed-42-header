@@ -133,6 +133,8 @@ start).
 
 - **Insert:** with the cursor on the first line of a file, open code actions
   (`ctrl-.` / `cmd-.`, or the shortcut above) and choose **Insert 42 header**.
+  `Created:` is the file's creation date on disk, or the current date for
+  unsaved files and file systems that do not record it.
 - **Update:** save the file. The `Updated:` line, the author and the file name
   are refreshed. The `Created:` line is preserved.
 
@@ -188,7 +190,9 @@ installed.
 
 ## Differences from the VS Code extension
 
-Insertion and updates produce the same headers. These bugs are fixed:
+Insertion and updates produce the same headers, except that a newly inserted
+header is dated from the file's creation on disk instead of the moment of
+insertion. These bugs are fixed:
 
 - Updating a header that is not followed by a blank line no longer deletes the
   first line of code. The original always replaced 12 lines.
@@ -198,8 +202,8 @@ Insertion and updates produce the same headers. These bugs are fixed:
   mistaken for a header. The frame and borders must match.
 - The blank line between the shebang and the header is kept consistently.
 - Files with CRLF line endings keep them.
-- A malformed `Created:` date is replaced by the current date instead of being
-  written as `Invalid date`.
+- A malformed `Created:` date is replaced by the file's creation date instead
+  of being written as `Invalid date`.
 
 ## Development
 

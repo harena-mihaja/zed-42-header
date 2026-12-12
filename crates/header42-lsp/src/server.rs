@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Context as _, Result};
+use chrono::{DateTime, Local, NaiveDateTime};
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
 use lsp_types::{
     CodeActionOptions, CodeActionOrCommand, CodeActionParams, CodeActionProviderCapability,
@@ -20,6 +21,7 @@ use serde_json::Value;
 use crate::{
     actions::{self, ActionRequest, Environment, TextDocument},
     config::Settings,
+    text,
 };
 
 /// Runs the server on `connection` until the client asks it to shut down.
@@ -126,7 +128,8 @@ impl<'a> Server<'a> {
         let author = self.settings.author(|name| std::env::var(name).ok());
         let environment = Environment {
             author: &author,
-            now: chrono::Local::now().naive_local(),
+            now: Local::now().naive_local(),
+            file_created: file_created(uri),
         };
         let request = ActionRequest {
             uri,
@@ -191,6 +194,16 @@ impl<'a> Server<'a> {
             Err(error) => log(&format!("ignoring invalid settings: {error}")),
         }
     }
+}
+
+/// When the file behind `uri` was created on disk. `None` for unsaved
+/// buffers, and on file systems that do not record creation times.
+fn file_created(uri: &Uri) -> Option<NaiveDateTime> {
+    let created = std::fs::metadata(text::file_path(uri)?)
+        .ok()?
+        .created()
+        .ok()?;
+    Some(DateTime::<Local>::from(created).naive_local())
 }
 
 /// Logs to stderr, which editors surface in their language server logs.
