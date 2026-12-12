@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/header42"]
+members = ["crates/header42", "crates/header42-lsp"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,7 +11,13 @@ repository = "https://github.com/harena-mihaja/zed-42-header"
 
 [workspace.dependencies]
 header42 = { path = "crates/header42" }
+anyhow = "1.0.98"
 chrono = { version = "0.4.41", default-features = false, features = ["clock", "std"] }
+lsp-server = "0.10.0"
+lsp-types = "0.97.0"
+percent-encoding = "2.3.1"
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

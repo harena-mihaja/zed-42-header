@@ -1,0 +1,187 @@
+//! The LSP event loop: initialisation, request dispatch and notifications.
+
+use anyhow::{Context as _, Result};
+use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
+use lsp_types::{
+    CodeActionOptions, CodeActionOrCommand, CodeActionParams, CodeActionProviderCapability,
+    DidChangeConfigurationParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams, InitializeParams, InitializeResult, ServerCapabilities, ServerInfo,
+    TextDocumentSyncCapability, TextDocumentSyncKind,
+    notification::{
+        DidChangeConfiguration, DidChangeTextDocument, DidCloseTextDocument, DidOpenTextDocument,
+        Notification as _,
+    },
+    request::{CodeActionRequest, Request as _},
+};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::{
+    actions::{self, Environment},
+    config::Settings,
+    documents::Documents,
+};
+
+/// Runs the server on `connection` until the client asks it to shut down.
+///
+/// # Errors
+///
+/// Fails if the initialisation handshake fails or the connection breaks.
+pub fn run(connection: &Connection) -> Result<()> {
+    let (id, params) = connection
+        .initialize_start()
+        .context("waiting for `initialize`")?;
+    let params: InitializeParams =
+        serde_json::from_value(params).context("parsing `initialize` params")?;
+    let result = InitializeResult {
+        capabilities: capabilities(),
+        server_info: Some(ServerInfo {
+            name: env!("CARGO_PKG_NAME").to_owned(),
+            version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+        }),
+    };
+    connection
+        .initialize_finish(id, serde_json::to_value(result)?)
+        .context("completing initialisation")?;
+
+    let mut server = Server::new(connection);
+    server.apply_settings(params.initialization_options.unwrap_or_default());
+    server.main_loop()
+}
+
+fn capabilities() -> ServerCapabilities {
+    ServerCapabilities {
+        text_document_sync: Some(TextDocumentSyncCapability::Kind(TextDocumentSyncKind::FULL)),
+        code_action_provider: Some(CodeActionProviderCapability::Options(CodeActionOptions {
+            code_action_kinds: Some(actions::kinds()),
+            resolve_provider: Some(false),
+            ..CodeActionOptions::default()
+        })),
+        ..ServerCapabilities::default()
+    }
+}
+
+struct Server<'a> {
+    connection: &'a Connection,
+    documents: Documents,
+    settings: Settings,
+}
+
+impl<'a> Server<'a> {
+    fn new(connection: &'a Connection) -> Self {
+        Self {
+            connection,
+            documents: Documents::default(),
+            settings: Settings::default(),
+        }
+    }
+
+    fn main_loop(&mut self) -> Result<()> {
+        for message in &self.connection.receiver {
+            match message {
+                Message::Request(request) => {
+                    if self.connection.handle_shutdown(&request)? {
+                        return Ok(());
+                    }
+                    let response = self.handle_request(request);
+                    self.connection.sender.send(response.into())?;
+                }
+                Message::Notification(notification) => self.handle_notification(notification),
+                Message::Response(_) => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn handle_request(&self, request: Request) -> Response {
+        match request.method.as_str() {
+            CodeActionRequest::METHOD => match parse::<CodeActionParams>(request.params) {
+                Ok(params) => Response::new_ok(request.id, self.code_actions(&params)),
+                Err(error) => Response::new_err(
+                    request.id,
+                    ErrorCode::InvalidParams as i32,
+                    error.to_string(),
+                ),
+            },
+            method => Response::new_err(
+                request.id,
+                ErrorCode::MethodNotFound as i32,
+                format!("unsupported request `{method}`"),
+            ),
+        }
+    }
+
+    fn code_actions(&self, params: &CodeActionParams) -> Vec<CodeActionOrCommand> {
+        let uri = &params.text_document.uri;
+        let Some(document) = self.documents.get(uri) else {
+            log(&format!(
+                "code actions requested for unknown document {uri:?}"
+            ));
+            return Vec::new();
+        };
+        let author = self.settings.author(|name| std::env::var(name).ok());
+        let environment = Environment {
+            author: &author,
+            now: chrono::Local::now().naive_local(),
+        };
+        actions::code_actions(uri, document, params.context.only.as_deref(), environment)
+            .into_iter()
+            .map(CodeActionOrCommand::CodeAction)
+            .collect()
+    }
+
+    fn handle_notification(&mut self, notification: Notification) {
+        let method = notification.method.clone();
+        if let Err(error) = self.dispatch_notification(notification) {
+            log(&format!("failed to handle `{method}`: {error:#}"));
+        }
+    }
+
+    fn dispatch_notification(&mut self, notification: Notification) -> Result<()> {
+        let Notification { method, params } = notification;
+        match method.as_str() {
+            DidOpenTextDocument::METHOD => {
+                let params: DidOpenTextDocumentParams = parse(params)?;
+                let document = params.text_document;
+                self.documents
+                    .open(document.uri, document.language_id, document.text);
+            }
+            DidChangeTextDocument::METHOD => {
+                let params: DidChangeTextDocumentParams = parse(params)?;
+                // Full sync: the last change carries the whole text.
+                if let Some(change) = params.content_changes.into_iter().last() {
+                    let uri = params.text_document.uri;
+                    if !self.documents.replace_text(&uri, change.text) {
+                        log(&format!("change for unknown document {uri:?}"));
+                    }
+                }
+            }
+            DidCloseTextDocument::METHOD => {
+                let params: DidCloseTextDocumentParams = parse(params)?;
+                self.documents.close(&params.text_document.uri);
+            }
+            DidChangeConfiguration::METHOD => {
+                let params: DidChangeConfigurationParams = parse(params)?;
+                self.apply_settings(params.settings);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn apply_settings(&mut self, value: Value) {
+        match Settings::from_value(value) {
+            Ok(settings) => self.settings = settings,
+            Err(error) => log(&format!("ignoring invalid settings: {error}")),
+        }
+    }
+}
+
+fn parse<T: DeserializeOwned>(params: Value) -> serde_json::Result<T> {
+    serde_json::from_value(params)
+}
+
+/// Logs to stderr, which editors surface in their language server logs.
+fn log(message: &str) {
+    eprintln!("[header42-lsp] {message}");
+}
