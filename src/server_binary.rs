@@ -37,13 +37,12 @@ impl ServerBinary {
         language_server_id: &LanguageServerId,
         worktree: &Worktree,
     ) -> Result<zed::Command> {
-        let configured = LspSettings::for_worktree(language_server_id.as_ref(), worktree)
-            .ok()
-            .and_then(|settings| settings.binary);
-        let (configured_path, args, configured_env) = match configured {
-            Some(binary) => (binary.path, binary.arguments, binary.env),
-            None => (None, None, None),
-        };
+        let (configured_path, args, configured_env) =
+            LspSettings::for_worktree(language_server_id.as_ref(), worktree)
+                .ok()
+                .and_then(|settings| settings.binary)
+                .map(|binary| (binary.path, binary.arguments, binary.env))
+                .unwrap_or_default();
 
         let command = match configured_path.or_else(|| worktree.which(EXECUTABLE)) {
             Some(path) => path,
@@ -129,28 +128,18 @@ impl ReleaseAsset {
             Architecture::X8664 => "x86_64",
             Architecture::X86 => return Err("32-bit x86 is not supported".to_owned()),
         };
-        let (target, extension, file_type, executable) = match os {
-            Os::Mac => (
-                "apple-darwin",
-                "tar.gz",
-                DownloadedFileType::GzipTar,
-                EXECUTABLE.to_owned(),
-            ),
-            Os::Linux => (
-                "unknown-linux-musl",
-                "tar.gz",
-                DownloadedFileType::GzipTar,
-                EXECUTABLE.to_owned(),
-            ),
-            Os::Windows => (
-                "pc-windows-msvc",
-                "zip",
-                DownloadedFileType::Zip,
-                format!("{EXECUTABLE}.exe"),
-            ),
+        let target = match os {
+            Os::Mac => "apple-darwin",
+            Os::Linux => "unknown-linux-musl",
+            Os::Windows => "pc-windows-msvc",
+        };
+        let (archive, file_type, executable) = if matches!(os, Os::Windows) {
+            ("zip", DownloadedFileType::Zip, format!("{EXECUTABLE}.exe"))
+        } else {
+            ("tar.gz", DownloadedFileType::GzipTar, EXECUTABLE.to_owned())
         };
         Ok(Self {
-            name: format!("{EXECUTABLE}-{arch}-{target}.{extension}"),
+            name: format!("{EXECUTABLE}-{arch}-{target}.{archive}"),
             file_type,
             executable,
         })

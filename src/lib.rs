@@ -30,11 +30,14 @@ struct Header42Extension {
 }
 
 impl Header42Extension {
-    /// The user's `settings` object for the server, falling back on
-    /// `initialization_options` for users who put it there instead.
-    fn user_settings(language_server_id: &LanguageServerId, worktree: &Worktree) -> Option<Value> {
-        let settings = LspSettings::for_worktree(language_server_id.as_ref(), worktree).ok()?;
-        settings.settings.or(settings.initialization_options)
+    /// The user's `lsp.header42.settings`, forwarded verbatim to the server.
+    fn server_settings(
+        language_server_id: &LanguageServerId,
+        worktree: &Worktree,
+    ) -> Option<Value> {
+        LspSettings::for_worktree(language_server_id.as_ref(), worktree)
+            .ok()?
+            .settings
     }
 }
 
@@ -58,7 +61,7 @@ impl zed::Extension for Header42Extension {
         language_server_id: &LanguageServerId,
         worktree: &Worktree,
     ) -> Result<Option<Value>> {
-        Ok(Self::user_settings(language_server_id, worktree))
+        Ok(Self::server_settings(language_server_id, worktree))
     }
 
     fn language_server_workspace_configuration(
@@ -66,7 +69,7 @@ impl zed::Extension for Header42Extension {
         language_server_id: &LanguageServerId,
         worktree: &Worktree,
     ) -> Result<Option<Value>> {
-        Ok(Self::user_settings(language_server_id, worktree))
+        Ok(Self::server_settings(language_server_id, worktree))
     }
 }
 
