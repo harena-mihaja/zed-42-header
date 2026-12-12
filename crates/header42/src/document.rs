@@ -73,34 +73,36 @@ impl<'a> Document<'a> {
     /// Analyses `text`.
     #[must_use]
     pub fn new(text: &'a str) -> Self {
-        let mut lines = Lines::new(text).peekable();
-        let mut preamble_end = 0;
+        // Shebang, blank line, header and blank line: nothing further matters.
+        let lines: Vec<Line> = lines(text).take(HEIGHT + 3).collect();
+        let is_blank = |index: usize| lines.get(index).is_some_and(|line| line.content.is_empty());
+        let mut cursor = 0;
 
-        let shebang = lines.next_if(|line| line.content.starts_with("#!"));
-        if let Some(line) = &shebang {
-            preamble_end = line.end;
-            if let Some(blank) = lines.next_if(Line::is_blank) {
-                preamble_end = blank.end;
-            }
+        let shebang = lines
+            .first()
+            .map(|line| line.content)
+            .filter(|content| content.starts_with("#!"));
+        if shebang.is_some() {
+            cursor += if is_blank(1) { 2 } else { 1 };
         }
 
-        let candidate: Vec<Line> = lines.clone().take(HEIGHT).collect();
-        let contents: Vec<&str> = candidate.iter().map(|line| line.content).collect();
-        let header = ExistingHeader::parse(&contents);
+        let header = lines.get(cursor..cursor + HEIGHT).and_then(|candidate| {
+            let contents: Vec<&str> = candidate.iter().map(|line| line.content).collect();
+            ExistingHeader::parse(&contents)
+        });
         if header.is_some() {
-            preamble_end = candidate.last().map_or(preamble_end, |line| line.end);
-            let mut rest = lines.skip(HEIGHT).peekable();
-            if let Some(blank) = rest.next_if(Line::is_blank) {
-                preamble_end = blank.end;
+            cursor += HEIGHT;
+            if is_blank(cursor) {
+                cursor += 1;
             }
         }
 
         Self {
             text,
             line_ending: if text.contains("\r\n") { "\r\n" } else { "\n" },
-            shebang: shebang.map(|line| line.content),
+            shebang,
             header,
-            preamble_end,
+            preamble_end: cursor.checked_sub(1).map_or(0, |last| lines[last].end),
         }
     }
 
@@ -123,38 +125,7 @@ impl<'a> Document<'a> {
     /// Returns `None` if the document would not change.
     #[must_use]
     pub fn upsert_header(&self, context: &Context) -> Option<TextEdit> {
-        self.plan(context)
-    }
-
-    /// Refreshes the existing header, as done on save.
-    ///
-    /// Returns `None` if there is no header, or if it is already up to date.
-    #[must_use]
-    pub fn update_header(&self, context: &Context) -> Option<TextEdit> {
-        self.header.as_ref()?;
-        self.plan(context)
-    }
-
-    fn plan(&self, context: &Context) -> Option<TextEdit> {
-        let existing = self.header.as_ref();
-        let header = Header {
-            filename: context.filename.to_owned(),
-            author: format!("{} <{}>", context.author.login, context.author.email),
-            created: Signature {
-                login: existing
-                    .and_then(|header| header.created_by.clone())
-                    .unwrap_or_else(|| context.author.login.clone()),
-                at: existing
-                    .and_then(|header| header.created_at)
-                    .unwrap_or(context.now),
-            },
-            updated: Signature {
-                login: context.author.login.clone(),
-                at: context.now,
-            },
-            shebang: existing.map(|header| header.shebang).unwrap_or_default(),
-        };
-
+        let header = self.next_header(context);
         let shebang = match context.style {
             HeaderStyle::Python => match header.shebang {
                 ShebangToggle::On => Some(self.shebang.unwrap_or(PYTHON_SHEBANG)),
@@ -180,6 +151,29 @@ impl<'a> Document<'a> {
         let range = 0..self.preamble_end;
         (self.text[range.clone()] != new_text).then_some(TextEdit { range, new_text })
     }
+
+    /// The header to write: the existing creation signature and shebang
+    /// toggle are kept, everything else describes the current edit.
+    fn next_header(&self, context: &Context) -> Header {
+        let existing = self.header.as_ref();
+        Header {
+            filename: context.filename.to_owned(),
+            author: format!("{} <{}>", context.author.login, context.author.email),
+            created: Signature {
+                login: existing
+                    .and_then(|header| header.created_by.clone())
+                    .unwrap_or_else(|| context.author.login.clone()),
+                at: existing
+                    .and_then(|header| header.created_at)
+                    .unwrap_or(context.now),
+            },
+            updated: Signature {
+                login: context.author.login.clone(),
+                at: context.now,
+            },
+            shebang: existing.map(|header| header.shebang).unwrap_or_default(),
+        }
+    }
 }
 
 /// A line of text, without its terminator.
@@ -190,43 +184,16 @@ struct Line<'a> {
     end: usize,
 }
 
-impl Line<'_> {
-    fn is_blank(&self) -> bool {
-        self.content.is_empty()
-    }
-}
-
-/// Iterates over lines terminated by `\n` or `\r\n`.
-#[derive(Debug, Clone)]
-struct Lines<'a> {
-    text: &'a str,
-    offset: usize,
-}
-
-impl<'a> Lines<'a> {
-    fn new(text: &'a str) -> Self {
-        Self { text, offset: 0 }
-    }
-}
-
-impl<'a> Iterator for Lines<'a> {
-    type Item = Line<'a>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let rest = &self.text[self.offset..];
-        if rest.is_empty() {
-            return None;
-        }
-        let (raw, consumed) = match rest.find('\n') {
-            Some(index) => (&rest[..index], index + 1),
-            None => (rest, rest.len()),
-        };
-        self.offset += consumed;
+/// Splits `text` into lines terminated by `\n` or `\r\n`.
+fn lines(text: &str) -> impl Iterator<Item = Line<'_>> {
+    text.split_inclusive('\n').scan(0, |end, raw| {
+        *end += raw.len();
+        let content = raw.strip_suffix('\n').unwrap_or(raw);
         Some(Line {
-            content: raw.strip_suffix('\r').unwrap_or(raw),
-            end: self.offset,
+            content: content.strip_suffix('\r').unwrap_or(content),
+            end: *end,
         })
-    }
+    })
 }
 
 #[cfg(test)]
@@ -272,15 +239,10 @@ mod tests {
         apply(text, Document::new(text).upsert_header(&context))
     }
 
+    /// Refreshes an existing header, as done on save.
     fn update(text: &str, style: HeaderStyle, login: &str, hour: u32) -> String {
-        let author = author(login);
-        let context = Context {
-            style,
-            filename: "main.c",
-            author: &author,
-            now: at(hour),
-        };
-        apply(text, Document::new(text).update_header(&context))
+        assert!(Document::new(text).header().is_some(), "{text}");
+        upsert(text, style, login, hour)
     }
 
     fn lines(text: &str) -> Vec<&str> {
@@ -318,8 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn update_without_header_does_nothing() {
-        assert_eq!(update("int x;\n", C, "bob", 12), "int x;\n");
+    fn plain_code_has_no_header() {
         assert!(Document::new("int x;\n").header().is_none());
     }
 
@@ -333,7 +294,7 @@ mod tests {
             author: &author,
             now: at(10),
         };
-        assert_eq!(Document::new(&text).update_header(&context), None);
+        assert_eq!(Document::new(&text).upsert_header(&context), None);
     }
 
     #[test]
@@ -447,7 +408,7 @@ mod tests {
             author: &author,
             now: at(12),
         };
-        let edit = Document::new(&original).update_header(&context).unwrap();
+        let edit = Document::new(&original).upsert_header(&context).unwrap();
         assert_eq!(&original[edit.range.end..], "int x;\nint y;\n");
     }
 }

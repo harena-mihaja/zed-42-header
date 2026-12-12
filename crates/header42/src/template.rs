@@ -137,12 +137,6 @@ impl Template {
         }
     }
 
-    /// Whether this template has a slot for `field`.
-    #[must_use]
-    pub fn has_field(&self, field: Field) -> bool {
-        self.span(field).is_some()
-    }
-
     /// Renders the header, filling each field with `value(field)`.
     ///
     /// Values are padded with spaces or truncated to fit their slot, so the
@@ -291,8 +285,8 @@ mod tests {
             header[1],
             "#   shebang: 1                                                                #"
         );
-        assert!(template.has_field(Field::Shebang));
-        assert!(!slashes().has_field(Field::Shebang));
+        let lines: Vec<&str> = header.iter().map(String::as_str).collect();
+        assert_eq!(template.read(&lines, Field::Shebang).as_deref(), Some("1"));
     }
 
     #[test]

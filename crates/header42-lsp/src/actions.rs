@@ -85,7 +85,7 @@ pub fn code_actions(request: &ActionRequest, environment: Environment) -> Vec<Co
         now: environment.now,
     };
     let (kind, title, edit) = if parsed.header().is_some() {
-        (UPDATE, "Update 42 header", parsed.update_header(&context))
+        (UPDATE, "Update 42 header", parsed.upsert_header(&context))
     } else {
         (INSERT, "Insert 42 header", parsed.upsert_header(&context))
     };
