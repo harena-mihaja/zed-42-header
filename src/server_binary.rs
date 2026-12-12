@@ -5,7 +5,8 @@
 //! 2. `header42-lsp` found on the worktree's `$PATH` (e.g. after
 //!    `cargo install --path crates/header42-lsp`);
 //! 3. the release asset matching this extension's version, downloaded from
-//!    GitHub once and cached in the extension's working directory.
+//!    its direct GitHub release link once and cached in the extension's
+//!    working directory.
 
 use std::fs;
 
@@ -76,26 +77,10 @@ impl ServerBinary {
             let status = |status| {
                 zed::set_language_server_installation_status(language_server_id, &status);
             };
-            status(LanguageServerInstallationStatus::CheckingForUpdate);
-            let release = zed::github_release_by_tag_name(REPOSITORY, &format!("v{VERSION}"))
-                .map_err(|error| {
-                    format!("cannot find release v{VERSION} of {REPOSITORY}: {error}")
-                })?;
-            let download_url = release
-                .assets
-                .iter()
-                .find(|candidate| candidate.name == asset.name)
-                .map(|candidate| candidate.download_url.clone())
-                .ok_or_else(|| {
-                    format!(
-                        "release v{VERSION} of {REPOSITORY} has no asset `{}`",
-                        asset.name
-                    )
-                })?;
-
             status(LanguageServerInstallationStatus::Downloading);
-            zed::download_file(&download_url, &directory, asset.file_type)
-                .map_err(|error| format!("cannot download `{}`: {error}", asset.name))?;
+            let url = asset.download_url();
+            zed::download_file(&url, &directory, asset.file_type)
+                .map_err(|error| format!("cannot download {url}: {error}"))?;
             zed::make_file_executable(&executable)?;
             remove_other_versions(&directory);
             status(LanguageServerInstallationStatus::None);
@@ -143,6 +128,19 @@ impl ReleaseAsset {
             file_type,
             executable,
         })
+    }
+
+    /// Direct download link of the asset in the release tagged `v{VERSION}`.
+    ///
+    /// Release downloads are not subject to the GitHub API's rate limit
+    /// (60 unauthenticated requests per hour per IP), which shared networks
+    /// such as a campus exhaust quickly; looking the release up through the
+    /// API first would make installation fail there.
+    fn download_url(&self) -> String {
+        format!(
+            "https://github.com/{REPOSITORY}/releases/download/v{VERSION}/{}",
+            self.name
+        )
     }
 }
 
@@ -224,6 +222,18 @@ mod tests {
             .find_map(|line| line.strip_prefix("version = "))
             .map(|value| value.trim_matches('"'));
         assert_eq!(declared, Some(VERSION));
+    }
+
+    #[test]
+    fn download_url_points_at_the_versioned_release() {
+        let asset = ReleaseAsset::for_platform(Os::Linux, Architecture::X8664).unwrap();
+        assert_eq!(
+            asset.download_url(),
+            format!(
+                "https://github.com/harena-mihaja/zed-42-header/releases/download/v{VERSION}/\
+                 header42-lsp-x86_64-unknown-linux-musl.tar.gz"
+            )
+        );
     }
 
     #[test]
