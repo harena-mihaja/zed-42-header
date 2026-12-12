@@ -6,9 +6,11 @@
 //!
 //! [`header42-lsp`]: https://github.com/harena-mihaja/zed-42-header
 
+mod document;
 mod header;
 mod style;
 pub mod template;
 
+pub use document::{Author, Context, Document, PYTHON_SHEBANG, TextEdit};
 pub use header::{ExistingHeader, Header, ShebangToggle, Signature, TIMESTAMP_FORMAT};
 pub use style::{Delimiters, HeaderStyle};
